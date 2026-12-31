@@ -1,0 +1,61 @@
+# ChatRoom
+
+Real-time chat rooms with no sign-up. Enter a name, create a room and share its 6-digit code.
+
+**Demo:** https://chat.krish.codes
+
+## Features
+
+- Create a room, or join one with its code
+- Messages arrive instantly over WebSockets
+- Notices when someone joins or leaves
+- Names are unique within a room, ignoring case
+- Light and dark themes
+
+## How it works
+
+The React frontend opens a WebSocket to a FastAPI server at `/ws/{room_code}/{name}`. The server keeps the open connections for each room in memory and passes every message to everyone in that room. An empty room is removed. Messages are never stored.
+
+## Run it locally
+
+Needs Python 3 and [Node.js](https://nodejs.org) 20.19+ or 22.12+.
+
+```sh
+git clone https://github.com/Krish2005tech/ChatRoom.git
+cd ChatRoom
+```
+
+**Backend**, on http://localhost:8000:
+
+```sh
+cd backend
+pip install -r requirements.txt
+python main.py
+```
+
+**Frontend**, in a second terminal:
+
+```sh
+cd frontend
+npm install
+npm run dev
+```
+
+Open the address Vite prints in two tabs to chat with yourself.
+
+The frontend finds the server through `VITE_WS_URL` in `frontend/.env`. For local use it should be `ws://localhost:8000/ws`. When deploying, use your server's `wss://` address.
+
+## Messages
+
+| Direction | JSON |
+|---|---|
+| Client to server | `{"type": "message", "message": "hi"}` |
+| Server to client | `{"type": "message", "name": "Ann", "message": "hi"}` |
+| Server to client | `{"type": "system", "message": "Bob joined the room"}` |
+| Server to client | `{"type": "error", "message": "..."}` when the name is taken |
+
+## Known limits
+
+- There is no history: you only see messages sent while you are connected.
+- There are no accounts or passwords. Anyone with the code can join, so do not share anything private.
+- Rooms live in one server process, so a restart closes them all.
