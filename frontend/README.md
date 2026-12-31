@@ -1,16 +1,35 @@
-# React + Vite
+# ChatRoom frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The React client for [ChatRoom](../README.md). See the main README for what the project does and how to run the backend.
 
-Currently, two official plugins are available:
+## Run it
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+Needs [Node.js](https://nodejs.org) 20.19+ or 22.12+, and the backend running.
 
-## React Compiler
+```sh
+npm install
+npm run dev
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+| Command | What it does |
+|---|---|
+| `npm run dev` | Starts the development server |
+| `npm run build` | Creates a production build in `dist/` |
+| `npm run preview` | Serves the production build locally |
+| `npm run lint` | Runs ESLint |
 
-## Expanding the ESLint configuration
+## Configuration
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+`VITE_WS_URL` in `.env` is the WebSocket address of the backend, without a trailing slash:
+
+```sh
+VITE_WS_URL=ws://localhost:8000/ws
+```
+
+If it is not set, the app uses the address above. Vite reads it at build time, so restart the development server or rebuild after changing it.
+
+## Code
+
+The whole interface is in `src/App.jsx`: the home, join and chat screens, and the WebSocket connection.
+
+Built with React, Vite, Tailwind CSS and Lucide icons.
