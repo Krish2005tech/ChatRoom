@@ -36,7 +36,7 @@ function App() {
   };
 
   const connectToRoom = (code, userName) => {
-    const websocket = new WebSocket(`${API_URL}/${code}/${userName}`);
+    const websocket = new WebSocket(`${API_URL}/${code}/${encodeURIComponent(userName)}`);
 
     websocket.onopen = () => {
       setCurrentRoom(code);
