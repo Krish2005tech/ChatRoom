@@ -16,9 +16,6 @@ ALLOWED_ORIGINS = {
     for origin in os.environ.get("ALLOWED_ORIGINS", "https://chat.krish.codes").split(",")
 }
 
-# Store active rooms: {room_code: {username: websocket}}
-rooms: Dict[str, Dict[str, WebSocket]] = {}
-
 def clean_name(raw: str) -> Optional[str]:
     name = " ".join(unicodedata.normalize("NFKC", raw).split())
     if not 1 <= len(name) <= MAX_NAME_LENGTH:
@@ -50,61 +47,29 @@ class ConnectionManager:
     def __init__(self):
         self.active_connections: Dict[str, Dict[str, WebSocket]] = {}
 
-    async def connect(self, room_code: str, username: str, websocket: WebSocket):
-        # Create room if it doesn't exist
-        if room_code not in self.active_connections:
-            self.active_connections[room_code] = {}
-        
-        # Check if username already exists (case-insensitive)
-        existing_users = [u.casefold() for u in self.active_connections[room_code].keys()]
-        if username.casefold() in existing_users:
-            await websocket.send_json({
-                "type": "error",
-                "message": "A person with the same name already exists in this room"
-            })
-            await websocket.close()
-            return False
-        
-        # Add user to room
-        self.active_connections[room_code][username] = websocket
-        
-        # Notify others
-        await self.broadcast_to_room(
-            room_code,
-            {
-                "type": "system",
-                "message": f"{username} joined the room"
-            },
-            exclude=username
-        )
-        
-        return True
+    def connect(self, room_code, username, websocket) -> Optional[str]:
+        """Add the user. Returns an error message, or None on success."""
+        room = self.active_connections.get(room_code, {})
+        if username.casefold() in {u.casefold() for u in room}:
+            return "A person with the same name already exists in this room"
+        room[username] = websocket
+        self.active_connections[room_code] = room
+        return None
 
-    def disconnect(self, room_code: str, username: str):
-        if room_code in self.active_connections:
-            if username in self.active_connections[room_code]:
-                del self.active_connections[room_code][username]
-            
-            # Remove room if empty
-            if not self.active_connections[room_code]:
-                del self.active_connections[room_code]
+    def disconnect(self, room_code, username, websocket):
+        room = self.active_connections.get(room_code)
+        if room is None or room.get(username) is not websocket:
+            return
+        del room[username]
+        if not room:
+            del self.active_connections[room_code]
 
     async def broadcast_to_room(self, room_code: str, message: dict, exclude: str = None):
-        if room_code not in self.active_connections:
-            return
-        
-        for username, connection in self.active_connections[room_code].items():
+        # list() takes a snapshot, so joins and leaves can't break the loop
+        for username, connection in list(self.active_connections.get(room_code, {}).items()):
             if username != exclude:
                 try:
                     await connection.send_json(message)
-                except:
-                    pass
-
-    async def send_to_user(self, room_code: str, username: str, message: dict):
-        if room_code in self.active_connections:
-            if username in self.active_connections[room_code]:
-                try:
-                    await self.active_connections[room_code][username].send_json(message)
                 except:
                     pass
 
@@ -125,47 +90,44 @@ async def admit(websocket: WebSocket) -> bool:
     await websocket.accept()
     return True
 
-@app.websocket("/ws/{room_code}/{username}")
-async def websocket_endpoint(websocket: WebSocket, room_code: str, username: str):
-    if not await admit(websocket):
-        return
-
-    username = clean_name(username)
+async def run_session(websocket, room_code, raw_name):
+    username = clean_name(raw_name)
     if username is None:
         await reject(websocket, "Please choose a different name")
         return
-
-    # Try to connect
-    connected = await manager.connect(room_code, username, websocket)
-    
-    if not connected:
+    error = manager.connect(room_code, username, websocket)
+    if error:
+        await reject(websocket, error)
         return
-    
+
     try:
+        await manager.broadcast_to_room(
+            room_code,
+            {"type": "system", "message": f"{username} joined the room"},
+            exclude=username,
+        )
         while True:
-            # Receive message from client
             data = await websocket.receive_text()
             text = parse_message(data)
             if text is None:
                 continue
-            # Broadcast message to all users in the room
             await manager.broadcast_to_room(
                 room_code, {"type": "message", "name": username, "message": text}
             )
-    
     except WebSocketDisconnect:
-        # User disconnected
-        manager.disconnect(room_code, username)
-        await manager.broadcast_to_room(
-            room_code,
-            {
-                "type": "system",
-                "message": f"{username} left the room"
-            }
-        )
+        pass
     except Exception as e:
-        print(f"Error: {e}")
-        manager.disconnect(room_code, username)
+        print(f"Error: {type(e).__name__}")
+    finally:
+        manager.disconnect(room_code, username, websocket)
+        await manager.broadcast_to_room(
+            room_code, {"type": "system", "message": f"{username} left the room"}
+        )
+
+@app.websocket("/ws/{room_code}/{username}")
+async def websocket_endpoint(websocket: WebSocket, room_code: str, username: str):
+    if await admit(websocket):
+        await run_session(websocket, room_code, username)
 
 if __name__ == "__main__":
     import uvicorn
