@@ -18,7 +18,7 @@ The React frontend opens a WebSocket to a FastAPI server at `/ws/{room_code}/{na
 
 ## Run it locally
 
-Needs Python 3 and [Node.js](https://nodejs.org) 20.19+ or 22.12+.
+Needs Python 3.10+ and [Node.js](https://nodejs.org) 20.19+ or 22.12+.
 
 ```sh
 git clone https://github.com/Krish2005tech/ChatRoom.git
