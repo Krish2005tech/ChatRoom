@@ -371,6 +371,7 @@ function App() {
             onChange={(e) => setNewMessage(e.target.value)}
             onKeyPress={handleKeyPress}
             placeholder="Type your message..."
+            maxLength={2000}
             className={`flex-1 px-4 py-3 rounded-lg outline-none transition ${
               darkMode 
                 ? 'bg-gray-700 border border-gray-600 text-white placeholder-gray-400 focus:ring-2 focus:ring-indigo-500 focus:border-transparent' 

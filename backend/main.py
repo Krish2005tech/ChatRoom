@@ -1,11 +1,17 @@
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from collections import deque
 from typing import Dict, Optional
+import asyncio
 import json
 import os
+import time
 import unicodedata
 
 MAX_NAME_LENGTH = 30
 MAX_MESSAGE_LENGTH = 2000
+MAX_ROOM_SIZE = 50
+MAX_ROOMS = 1000
+SEND_TIMEOUT = 5  # seconds
 RESERVED_NAMES = {"system"}
 
 app = FastAPI()
@@ -15,6 +21,27 @@ ALLOWED_ORIGINS = {
     origin.strip()
     for origin in os.environ.get("ALLOWED_ORIGINS", "https://chat.krish.codes").split(",")
 }
+
+class RateLimiter:
+    def __init__(self, limit: int, window: float):
+        self.limit = limit
+        self.window = window
+        self.hits: Dict[str, deque] = {}
+
+    def allow(self, key: str) -> bool:
+        now = time.monotonic()
+        if len(self.hits) > 10_000:  # forget idle keys so memory can't grow forever
+            self.hits = {k: h for k, h in self.hits.items() if h[-1] > now - self.window}
+        hits = self.hits.setdefault(key, deque())
+        while hits and hits[0] <= now - self.window:
+            hits.popleft()
+        if len(hits) >= self.limit:
+            return False
+        hits.append(now)
+        return True
+
+
+connection_limiter = RateLimiter(limit=20, window=60)
 
 def clean_name(raw: str) -> Optional[str]:
     name = " ".join(unicodedata.normalize("NFKC", raw).split())
@@ -52,6 +79,10 @@ class ConnectionManager:
         room = self.active_connections.get(room_code, {})
         if username.casefold() in {u.casefold() for u in room}:
             return "A person with the same name already exists in this room"
+        if len(room) >= MAX_ROOM_SIZE:
+            return "This room is full"
+        if not room and len(self.active_connections) >= MAX_ROOMS:
+            return "The server is full, please try again later"
         room[username] = websocket
         self.active_connections[room_code] = room
         return None
@@ -64,14 +95,25 @@ class ConnectionManager:
         if not room:
             del self.active_connections[room_code]
 
-    async def broadcast_to_room(self, room_code: str, message: dict, exclude: str = None):
+    async def broadcast_to_room(self, room_code, message, exclude=None):
         # list() takes a snapshot, so joins and leaves can't break the loop
-        for username, connection in list(self.active_connections.get(room_code, {}).items()):
-            if username != exclude:
-                try:
-                    await connection.send_json(message)
-                except:
-                    pass
+        members = list(self.active_connections.get(room_code, {}).items())
+        await asyncio.gather(*(
+            self._send(room_code, username, connection, message)
+            for username, connection in members
+            if username != exclude
+        ))
+
+    async def _send(self, room_code, username, connection, message):
+        try:
+            await asyncio.wait_for(connection.send_json(message), SEND_TIMEOUT)
+        except Exception:
+            # Broken or too slow: drop this client, not the whole room
+            self.disconnect(room_code, username, connection)
+            try:
+                await asyncio.wait_for(connection.close(code=1011), 1)
+            except Exception:
+                pass
 
 manager = ConnectionManager()
 
@@ -88,6 +130,10 @@ async def admit(websocket: WebSocket) -> bool:
         await websocket.close(code=1008)  # before accept(): refused with HTTP 403
         return False
     await websocket.accept()
+    ip = websocket.client.host if websocket.client else "unknown"
+    if not connection_limiter.allow(ip):
+        await reject(websocket, "Too many attempts, please wait a minute")
+        return False
     return True
 
 async def run_session(websocket, room_code, raw_name):
@@ -100,6 +146,7 @@ async def run_session(websocket, room_code, raw_name):
         await reject(websocket, error)
         return
 
+    message_limiter = RateLimiter(limit=10, window=5)
     try:
         await manager.broadcast_to_room(
             room_code,
@@ -108,6 +155,11 @@ async def run_session(websocket, room_code, raw_name):
         )
         while True:
             data = await websocket.receive_text()
+            if not message_limiter.allow("messages"):
+                await websocket.send_json(
+                    {"type": "system", "message": "You are sending messages too fast"}
+                )
+                continue
             text = parse_message(data)
             if text is None:
                 continue
@@ -131,4 +183,4 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, username: str
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host="0.0.0.0", port=8000, ws_max_size=16384)

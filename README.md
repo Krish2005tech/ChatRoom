@@ -54,6 +54,8 @@ Open the address Vite prints in two tabs to chat with yourself.
 
 The frontend finds the server through `VITE_WS_URL` in `frontend/.env`. For local use it should be `ws://localhost:8000/ws`. When deploying, use your server's `wss://` address.
 
+When you start the server with the `uvicorn` command instead of `python main.py`, add `--ws-max-size 16384` to keep the message size limit. Behind a proxy, also set `--forwarded-allow-ips` to the proxy's address. Otherwise all users share one connection limit.
+
 ## Messages
 
 | Direction | JSON |
@@ -65,6 +67,8 @@ The frontend finds the server through `VITE_WS_URL` in `frontend/.env`. For loca
 
 ## Known limits
 
+- Each IP address can connect 20 times a minute, and each user can send 10 messages every 5 seconds.
+- A room holds up to 50 people, and a message up to 2,000 characters.
 - There is no history: you only see messages sent while you are connected.
 - There are no accounts or passwords. Anyone with the code can join, so do not share anything private.
 - Rooms live in one server process, so a restart closes them all.
