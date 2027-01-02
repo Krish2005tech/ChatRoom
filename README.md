@@ -30,8 +30,17 @@ cd ChatRoom
 ```sh
 cd backend
 pip install -r requirements.txt
+ALLOWED_ORIGINS=http://localhost:5173 python main.py
+```
+
+In PowerShell, replace the last line with:
+
+```powershell
+$env:ALLOWED_ORIGINS = "http://localhost:5173"
 python main.py
 ```
+
+`ALLOWED_ORIGINS` is a comma-separated list of the websites that may connect. It defaults to the demo site.
 
 **Frontend**, in a second terminal:
 

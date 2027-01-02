@@ -1,18 +1,15 @@
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.middleware.cors import CORSMiddleware
-from typing import Dict, Set
+from typing import Dict
 import json
+import os
 
 app = FastAPI()
 
-# Enable CORS
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["https://chat.krish2005.tech", "http://localhost:5173"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Websites allowed to connect. CORSMiddleware does not cover WebSockets.
+ALLOWED_ORIGINS = {
+    origin.strip()
+    for origin in os.environ.get("ALLOWED_ORIGINS", "https://chat.krish.codes").split(",")
+}
 
 # Store active rooms: {room_code: {username: websocket}}
 rooms: Dict[str, Dict[str, WebSocket]] = {}
@@ -22,8 +19,6 @@ class ConnectionManager:
         self.active_connections: Dict[str, Dict[str, WebSocket]] = {}
 
     async def connect(self, room_code: str, username: str, websocket: WebSocket):
-        await websocket.accept()
-        
         # Create room if it doesn't exist
         if room_code not in self.active_connections:
             self.active_connections[room_code] = {}
@@ -87,8 +82,22 @@ manager = ConnectionManager()
 async def root():
     return {"message": "Chatroom API is running"}
 
+async def reject(websocket: WebSocket, message: str):
+    await websocket.send_json({"type": "error", "message": message})
+    await websocket.close(code=1008)
+
+async def admit(websocket: WebSocket) -> bool:
+    if websocket.headers.get("origin") not in ALLOWED_ORIGINS:
+        await websocket.close(code=1008)  # before accept(): refused with HTTP 403
+        return False
+    await websocket.accept()
+    return True
+
 @app.websocket("/ws/{room_code}/{username}")
 async def websocket_endpoint(websocket: WebSocket, room_code: str, username: str):
+    if not await admit(websocket):
+        return
+
     # Try to connect
     connected = await manager.connect(room_code, username, websocket)
     
