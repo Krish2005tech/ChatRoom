@@ -46,13 +46,14 @@ python main.py
 
 ```sh
 cd frontend
+cp .env.example .env
 npm install
 npm run dev
 ```
 
 Open the address Vite prints in two tabs to chat with yourself.
 
-The frontend finds the server through `VITE_WS_URL` in `frontend/.env`. For local use it should be `ws://localhost:8000/ws`. When deploying, use your server's `wss://` address.
+The frontend finds the server through `VITE_WS_URL`. For local use, `.env.example` already has the right value. `frontend/.env` is not in Git, so when deploying, set `VITE_WS_URL` to your server's `wss://` address in your host's settings.
 
 When you start the server with the `uvicorn` command instead of `python main.py`, add `--ws-max-size 16384` to keep the message size limit. Behind a proxy, also set `--forwarded-allow-ips` to the proxy's address. Otherwise all users share one connection limit.
 
