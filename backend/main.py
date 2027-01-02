@@ -12,6 +12,8 @@ MAX_MESSAGE_LENGTH = 2000
 MAX_ROOM_SIZE = 50
 MAX_ROOMS = 1000
 SEND_TIMEOUT = 5  # seconds
+ROOM_CODE_LENGTH = 10
+ROOM_CODE_ALPHABET = set("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
 RESERVED_NAMES = {"system"}
 
 app = FastAPI()
@@ -54,6 +56,9 @@ def clean_name(raw: str) -> Optional[str]:
         return None
     return name
 
+def valid_room_code(code: str) -> bool:
+    return len(code) == ROOM_CODE_LENGTH and set(code) <= ROOM_CODE_ALPHABET
+
 def parse_message(data: str) -> Optional[str]:
     """Return the message text, or None if the payload is not valid."""
     try:
@@ -74,15 +79,21 @@ class ConnectionManager:
     def __init__(self):
         self.active_connections: Dict[str, Dict[str, WebSocket]] = {}
 
-    def connect(self, room_code, username, websocket) -> Optional[str]:
+    def connect(self, room_code, username, websocket, action) -> Optional[str]:
         """Add the user. Returns an error message, or None on success."""
-        room = self.active_connections.get(room_code, {})
+        room = self.active_connections.get(room_code)
+        if action == "create":
+            if room is not None:
+                return "That room already exists, please try again"
+            if len(self.active_connections) >= MAX_ROOMS:
+                return "The server is full, please try again later"
+            room = {}
+        elif room is None:
+            return "Room not found"
         if username.casefold() in {u.casefold() for u in room}:
             return "A person with the same name already exists in this room"
         if len(room) >= MAX_ROOM_SIZE:
             return "This room is full"
-        if not room and len(self.active_connections) >= MAX_ROOMS:
-            return "The server is full, please try again later"
         room[username] = websocket
         self.active_connections[room_code] = room
         return None
@@ -136,12 +147,15 @@ async def admit(websocket: WebSocket) -> bool:
         return False
     return True
 
-async def run_session(websocket, room_code, raw_name):
+async def run_session(websocket, room_code, raw_name, action):
     username = clean_name(raw_name)
     if username is None:
         await reject(websocket, "Please choose a different name")
         return
-    error = manager.connect(room_code, username, websocket)
+    if not valid_room_code(room_code):
+        await reject(websocket, "Invalid room code")
+        return
+    error = manager.connect(room_code, username, websocket, action)
     if error:
         await reject(websocket, error)
         return
@@ -177,9 +191,9 @@ async def run_session(websocket, room_code, raw_name):
         )
 
 @app.websocket("/ws/{room_code}/{username}")
-async def websocket_endpoint(websocket: WebSocket, room_code: str, username: str):
+async def websocket_endpoint(websocket: WebSocket, room_code: str, username: str, action: str = "join"):
     if await admit(websocket):
-        await run_session(websocket, room_code, username)
+        await run_session(websocket, room_code, username, action)
 
 if __name__ == "__main__":
     import uvicorn

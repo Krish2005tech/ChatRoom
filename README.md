@@ -1,6 +1,6 @@
 # ChatRoom
 
-Real-time chat rooms with no sign-up. Enter a name, create a room and share its 6-digit code.
+Real-time chat rooms with no sign-up. Enter a name, create a room and share its 10-character code.
 
 **Demo:** https://chat.krish.codes
 
@@ -14,7 +14,7 @@ Real-time chat rooms with no sign-up. Enter a name, create a room and share its 
 
 ## How it works
 
-The React frontend opens a WebSocket to a FastAPI server at `/ws/{room_code}/{name}`. The server keeps the open connections for each room in memory and passes every message to everyone in that room. An empty room is removed. Messages are never stored.
+The React frontend opens a WebSocket to a FastAPI server at `/ws/{room_code}/{name}?action=create`, or `action=join` for an existing room. The server keeps the open connections for each room in memory and passes every message to everyone in that room. An empty room is removed. Messages are never stored.
 
 ## Run it locally
 
@@ -63,7 +63,7 @@ When you start the server with the `uvicorn` command instead of `python main.py`
 | Client to server | `{"type": "message", "message": "hi"}` |
 | Server to client | `{"type": "message", "name": "Ann", "message": "hi"}` |
 | Server to client | `{"type": "system", "message": "Bob joined the room"}` |
-| Server to client | `{"type": "error", "message": "..."}` when the name is taken |
+| Server to client | `{"type": "error", "message": "..."}` when you can't join, for example because the name is taken or the room doesn't exist |
 
 ## Known limits
 

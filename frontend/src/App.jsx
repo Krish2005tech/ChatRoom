@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Copy, LogOut, Send, Moon, Sun } from 'lucide-react';
 
+const ROOM_CODE_LENGTH = 10;
+const ROOM_CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // 32 characters, no I, L, O or U
+
 function App() {
   const [view, setView] = useState('home'); // home, join, chat
   const [name, setName] = useState('');
@@ -32,11 +35,14 @@ function App() {
   };
 
   const generateRoomCode = () => {
-    return Math.floor(100000 + Math.random() * 900000).toString();
+    const bytes = crypto.getRandomValues(new Uint8Array(ROOM_CODE_LENGTH));
+    return Array.from(bytes, (b) => ROOM_CODE_ALPHABET[b % 32]).join('');
   };
 
-  const connectToRoom = (code, userName) => {
-    const websocket = new WebSocket(`${API_URL}/${code}/${encodeURIComponent(userName)}`);
+  const connectToRoom = (code, userName, action) => {
+    const websocket = new WebSocket(
+      `${API_URL}/${code}/${encodeURIComponent(userName)}?action=${action}`
+    );
 
     websocket.onopen = () => {
       setCurrentRoom(code);
@@ -84,7 +90,7 @@ function App() {
       return;
     }
     const code = generateRoomCode();
-    connectToRoom(code, name.trim());
+    connectToRoom(code, name.trim(), 'create');
   };
 
   const handleJoinRoomClick = () => {
@@ -96,11 +102,12 @@ function App() {
   };
 
   const handleJoinRoom = () => {
-    if (!roomCode.trim() || roomCode.length !== 6) {
-      showModal('Please enter a valid 6-digit room code');
+    const code = roomCode.trim().toUpperCase();
+    if (code.length !== ROOM_CODE_LENGTH) {
+      showModal(`Please enter a valid ${ROOM_CODE_LENGTH}-character room code`);
       return;
     }
-    connectToRoom(roomCode.trim(), name.trim());
+    connectToRoom(code, name.trim(), 'join');
   };
 
   const handleSendMessage = () => {
@@ -241,8 +248,8 @@ function App() {
                 type="text"
                 value={roomCode}
                 onChange={(e) => setRoomCode(e.target.value)}
-                placeholder="Enter 6-digit code"
-                maxLength={6}
+                placeholder="Enter 10-character code"
+                maxLength={ROOM_CODE_LENGTH}
                 autoFocus
                 className={`w-full px-4 py-3 rounded-lg outline-none transition ${
                   darkMode 
