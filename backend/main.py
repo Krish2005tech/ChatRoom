@@ -1,7 +1,9 @@
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from typing import Dict
+from typing import Dict, Optional
 import json
 import os
+
+MAX_MESSAGE_LENGTH = 2000
 
 app = FastAPI()
 
@@ -13,6 +15,22 @@ ALLOWED_ORIGINS = {
 
 # Store active rooms: {room_code: {username: websocket}}
 rooms: Dict[str, Dict[str, WebSocket]] = {}
+
+def parse_message(data: str) -> Optional[str]:
+    """Return the message text, or None if the payload is not valid."""
+    try:
+        payload = json.loads(data)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(payload, dict) or payload.get("type") != "message":
+        return None
+    text = payload.get("message")
+    if not isinstance(text, str):
+        return None
+    text = text.strip()
+    if not 1 <= len(text) <= MAX_MESSAGE_LENGTH:
+        return None
+    return text
 
 class ConnectionManager:
     def __init__(self):
@@ -108,18 +126,13 @@ async def websocket_endpoint(websocket: WebSocket, room_code: str, username: str
         while True:
             # Receive message from client
             data = await websocket.receive_text()
-            message_data = json.loads(data)
-            
-            if message_data.get("type") == "message":
-                # Broadcast message to all users in the room
-                await manager.broadcast_to_room(
-                    room_code,
-                    {
-                        "type": "message",
-                        "name": username,
-                        "message": message_data.get("message", "")
-                    }
-                )
+            text = parse_message(data)
+            if text is None:
+                continue
+            # Broadcast message to all users in the room
+            await manager.broadcast_to_room(
+                room_code, {"type": "message", "name": username, "message": text}
+            )
     
     except WebSocketDisconnect:
         # User disconnected

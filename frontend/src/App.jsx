@@ -46,6 +46,7 @@ function App() {
 
     websocket.onmessage = (event) => {
       const data = JSON.parse(event.data);
+      if (typeof data.message !== 'string') return;
       
       if (data.type === 'error') {
         showModal(data.message);
