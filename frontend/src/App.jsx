@@ -166,6 +166,7 @@ function App() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Enter your name"
+                maxLength={30}
                 className={`w-full px-4 py-3 rounded-lg outline-none transition ${
                   darkMode 
                     ? 'bg-gray-700 border border-gray-600 text-white placeholder-gray-400 focus:ring-2 focus:ring-indigo-500 focus:border-transparent' 

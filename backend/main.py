@@ -2,8 +2,11 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from typing import Dict, Optional
 import json
 import os
+import unicodedata
 
+MAX_NAME_LENGTH = 30
 MAX_MESSAGE_LENGTH = 2000
+RESERVED_NAMES = {"system"}
 
 app = FastAPI()
 
@@ -15,6 +18,17 @@ ALLOWED_ORIGINS = {
 
 # Store active rooms: {room_code: {username: websocket}}
 rooms: Dict[str, Dict[str, WebSocket]] = {}
+
+def clean_name(raw: str) -> Optional[str]:
+    name = " ".join(unicodedata.normalize("NFKC", raw).split())
+    if not 1 <= len(name) <= MAX_NAME_LENGTH:
+        return None
+    # Letters, combining marks (needed for Hindi etc.) and digits, plus " .'-_"
+    if not all(unicodedata.category(c)[0] in "LMN" or c in " .'-_" for c in name):
+        return None
+    if name.casefold() in RESERVED_NAMES:
+        return None
+    return name
 
 def parse_message(data: str) -> Optional[str]:
     """Return the message text, or None if the payload is not valid."""
@@ -42,8 +56,8 @@ class ConnectionManager:
             self.active_connections[room_code] = {}
         
         # Check if username already exists (case-insensitive)
-        existing_users = [u.lower() for u in self.active_connections[room_code].keys()]
-        if username.lower() in existing_users:
+        existing_users = [u.casefold() for u in self.active_connections[room_code].keys()]
+        if username.casefold() in existing_users:
             await websocket.send_json({
                 "type": "error",
                 "message": "A person with the same name already exists in this room"
@@ -114,6 +128,11 @@ async def admit(websocket: WebSocket) -> bool:
 @app.websocket("/ws/{room_code}/{username}")
 async def websocket_endpoint(websocket: WebSocket, room_code: str, username: str):
     if not await admit(websocket):
+        return
+
+    username = clean_name(username)
+    if username is None:
+        await reject(websocket, "Please choose a different name")
         return
 
     # Try to connect
